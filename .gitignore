@@ -10,3 +10,6 @@ local.properties
 dist/
 *.jks
 *.keystore
+DerivedData/
+xcuserdata/
+*.ipa

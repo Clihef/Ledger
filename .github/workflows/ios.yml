@@ -1,0 +1,66 @@
+name: iOS simulator
+
+on:
+  push:
+    branches: [ios/simulator-ci]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run ledger checks
+        run: |
+          xcodebuild -version
+          swiftc ios/Jianji/LedgerData.swift ios/Jianji/LedgerParser.swift ios/Checks/LedgerSmoke.swift -o "$RUNNER_TEMP/jianji-smoke"
+          "$RUNNER_TEMP/jianji-smoke"
+      - name: Build for iOS Simulator
+        run: |
+          xcodebuild -project ios/Jianji.xcodeproj -target Jianji -sdk iphonesimulator \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO \
+            SYMROOT="$RUNNER_TEMP/jianji-build" OBJROOT="$RUNNER_TEMP/jianji-obj" build
+      - name: Install and launch on an iPhone simulator
+        run: |
+          mkdir -p "$RUNNER_TEMP/jianji-simulator"
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          runtimes = sorted(
+              (key for key in devices if ".iOS-" in key),
+              key=lambda key: tuple(map(int, key.split(".iOS-")[1].split("-"))),
+              reverse=True,
+          )
+          for runtime in runtimes:
+              for device in devices[runtime]:
+                  if device["name"].startswith("iPhone") and device["isAvailable"]:
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit("No available iPhone simulator")
+          ')
+          echo "Simulator UDID: $device"
+          xcrun simctl bootstatus "$device" -b
+          app="$RUNNER_TEMP/jianji-build/Debug-iphonesimulator/Jianji.app"
+          xcrun simctl install "$device" "$app"
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          launch=$(xcrun simctl launch "$device" "$bundle")
+          echo "$launch"
+          pid=${launch##*: }
+          sleep 3
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/jianji-simulator/home.png"
+          kill -0 "$pid"
+      - name: Upload simulator screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jianji-ios-simulator
+          path: ${{ runner.temp }}/jianji-simulator/*.png
+          if-no-files-found: ignore
+          retention-days: 7

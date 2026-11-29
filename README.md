@@ -1,6 +1,6 @@
 # 简记
 
-完全本地的 Android 记账 App。最低 Android 10（API 29）。
+完全本地的记账 App，支持 Android 10（API 29）和 iOS 17 及以上。iOS 1.1.1 工程、构建方法与备份迁移说明见 [iOS 文档](ios/README.md)。
 
 ## 功能
 
