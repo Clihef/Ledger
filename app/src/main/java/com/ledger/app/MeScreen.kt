@@ -1,5 +1,6 @@
 package com.ledger.app
 
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -11,7 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
@@ -68,6 +73,30 @@ fun MeScreen(state: LedgerState, vm: LedgerViewModel) {
         }
         HorizontalDivider()
         Text("数据管理", style = MaterialTheme.typography.titleLarge)
+        Button(onClick = {
+            scope.launch {
+                try {
+                    val uri = withContext(Dispatchers.IO) {
+                        val dir = context.cacheDir.resolve("shared")
+                        check(dir.mkdirs() || dir.isDirectory) { "无法创建分享目录" }
+                        val file = dir.resolve("简记账单-${LocalDate.now()}.csv")
+                        file.writeText(vm.exportCsv(), Charsets.UTF_8)
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    }
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/csv"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_TEXT, "这是简记导出的账单，请帮我分析每月支出都花在哪了。")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(send, "发送给 Muse 分析"))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    vm.message.value = "分享失败：${e.localizedMessage ?: "无法分享账单"}"
+                }
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text("发送给 Muse 分析") }
         OutlinedButton(onClick = { createCsv.launch("简记账单.csv") }, modifier = Modifier.fillMaxWidth()) { Text("导出 CSV") }
         OutlinedButton(onClick = { createJson.launch("简记备份.json") }, modifier = Modifier.fillMaxWidth()) { Text("导出 JSON 备份") }
         OutlinedButton(onClick = { open.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("从 JSON 恢复") }
